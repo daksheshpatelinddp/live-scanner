@@ -102,8 +102,14 @@ export default {
     if (wd === 0 || wd === 6 || tod < 33240 || tod > 55860) return; // 9:14 to 15:31 IST, Monday to Friday
     ctx.waitUntil(push(env, false));
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const u = new URL(request.url), h = { "Content-Type": "application/json" };
+    if (u.pathname === "/run" && u.searchParams.get("async") === "1") { // for an outside timer (such as cron-job.org): answer at once, finish the work in the background
+      const d = new Date(Date.now() + 19800000), wd = d.getUTCDay(), tod = istTod(), force = u.searchParams.get("force") === "1";
+      if (!force && (wd === 0 || wd === 6 || tod < 33240 || tod > 55860)) return new Response(JSON.stringify({ started: false, reason: "market is closed" }), { headers: h });
+      ctx.waitUntil(push(env, force));
+      return new Response(JSON.stringify({ started: true }), { headers: h });
+    }
     if (u.pathname === "/run") return new Response(JSON.stringify(await push(env, u.searchParams.get("force") === "1"), null, 1), { headers: h });
     return new Response(JSON.stringify({ about: "live scanner collector", last_run_in_this_instance: LAST, tip: "open /run?force=1 to send one snapshot now" }, null, 1), { headers: h });
   },
