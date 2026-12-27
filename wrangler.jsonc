@@ -3,5 +3,7 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "triggers": { "crons": ["* 3-10 * * 1-5"] },
-  "vars": { "RENDER_URL": "https://live-scanner-data1.onrender.com" }
+  "vars": {
+    "INGEST_KEY": "sdp110806darshanadaksheshpatel",
+    "RENDER_URL": "https://live-scanner-data1.onrender.com"
 }
