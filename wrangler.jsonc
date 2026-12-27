@@ -3,12 +3,5 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "triggers": { "crons": ["* 3-10 * * 1-5"] },
-  "vars": {
-    "INGEST_KEY": "qwertyuiopasdfghjklzxcvbnm",
-    "RENDER_URL": "https://live-scanner-data.onrender.com"
-   
+  "vars": { "RENDER_URL": "https://YOUR-SERVICE.onrender.com" }
 }
-
-
-
-
