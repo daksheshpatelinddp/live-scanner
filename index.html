@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Live feed check</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#fff;--tx:#111;--mu:#666;--bd:#ddd;--up:#16a34a;--dn:#dc2626;--pn:#f6f6f6}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--tx:#eee;--mu:#999;--bd:#333;--pn:#1b1b1b}}
+body{margin:0;padding:10px;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif}
+.box{background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:10px;margin:8px 0}
+.up{color:var(--up)}.dn{color:var(--dn)}.mu{color:var(--mu)}
+input,select,button{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:5px 8px}
+table{border-collapse:collapse;width:100%}th,td{padding:4px 8px;border-bottom:1px solid var(--bd);text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+</style></head><body>
+<b>Live feed check</b> <span class="mu">new scanner, step 1</span>
+<div class="box" id="st">Loading…</div>
+<div class="box">Stock <input id="sym" value="RELIANCE" style="width:110px"> Candle <select id="tf"><option>1</option><option>3</option><option>5</option><option selected>15</option></select> minute
+<div style="overflow-x:auto;margin-top:6px"><table id="tb"></table></div></div>
+<div class="box"><b>Most traded right now</b><div style="overflow-x:auto"><table id="top"></table></div></div>
+<script>
+const $=i=>document.getElementById(i),f=(v,d=2)=>v==null?"–":(+v).toFixed(d),hm=t=>new Date(t*1000+19800000).toISOString().slice(11,16);
+async function load(){
+ try{
+  const s=await(await fetch("/api/status")).json();
+  const mk=s.last?(s.age<180?'<b class="up">receiving data</b>':'<b class="dn">no data for '+Math.round(s.age/60)+' min</b>'):'<b class="dn">nothing received yet</b>';
+  $("st").innerHTML=mk+"<br>Stocks tracked: "+s.symbols+" · snapshots today: "+s.ingests+" · minutes of candles: "+s.minutes+"<br>Last snapshot: "+(s.last?hm(s.last)+" IST":"–")+(s.first?" · first today: "+hm(s.first)+" IST":"");
+  const c=await(await fetch("/api/candles?symbol="+encodeURIComponent($("sym").value.trim())+"&tf="+$("tf").value)).json();
+  $("tb").innerHTML="<tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr>"+(c.candles.slice(-20).reverse().map(x=>`<tr><td>${hm(x[0])}</td><td>${f(x[1])}</td><td>${f(x[2])}</td><td>${f(x[3])}</td><td class="${x[4]>=x[1]?"up":"dn"}">${f(x[4])}</td><td>${Math.round(x[5]).toLocaleString("en-IN")}</td></tr>`).join("")||'<tr><td colspan="6" class="mu">No candles for this stock yet</td></tr>');
+  const l=await(await fetch("/api/live")).json();
+  $("top").innerHTML="<tr><th>Stock</th><th>LTP</th><th>% open</th><th>% prev</th><th>Volume</th></tr>"+l.stocks.sort((a,b)=>b.vol-a.vol).slice(0,8).map(x=>`<tr><td>${x.sym}</td><td>${f(x.ltp)}</td><td class="${x.fo>=0?"up":"dn"}">${f(x.fo)}</td><td class="${x.chg>=0?"up":"dn"}">${f(x.chg)}</td><td>${Math.round(x.vol).toLocaleString("en-IN")}</td></tr>`).join("");
+ }catch(e){$("st").textContent="Cannot reach the server: "+e.message}
+}
+$("sym").onchange=$("tf").onchange=load;load();setInterval(load,15000);
+</script></body></html>

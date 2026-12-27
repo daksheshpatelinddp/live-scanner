@@ -1,6 +1,8 @@
 // Collector: every minute during market hours, read NSE's live feed and send a compact snapshot to the Render server.
-// Env: RENDER_URL (variable in wrangler.jsonc), INGEST_KEY (secret, set in the Cloudflare dashboard; must equal the one on Render).
+// Env: INGEST_KEY (secret, set in the Cloudflare dashboard; must equal the one on Render).
 // Pages on this Worker's address: /status (what the last run did), /run (send one snapshot now), /run?force=1 (even outside market hours).
+// Put your Render address between the quotes on the next line (no slash at the end). Nothing else needs editing.
+const RENDER_URL_DEFAULT = "https://YOUR-SERVICE.onrender.com";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const MW = "/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol=";
 const SYMKEYS = ["symbol", "cmSymbol", "symbolName", "identifier"];
@@ -83,10 +85,11 @@ async function push(env, force) {
   const log = [], t0 = Date.now(), snap = await snapshot(log);
   const out = { time: new Date().toISOString(), stocks: snap.rows.length, indices: snap.indices.length, nse: log };
   if (!snap.rows.length) { out.result = "NSE returned no stock rows"; LAST = out; return out; }
-  if (!env.RENDER_URL || /YOUR-SERVICE/.test(env.RENDER_URL)) { out.result = "RENDER_URL is not set: edit wrangler.jsonc and put your Render address there"; LAST = out; return out; }
+  const base = (env.RENDER_URL || RENDER_URL_DEFAULT).replace(/\/$/, "");
+  if (/YOUR-SERVICE/.test(base)) { out.result = "Render address not set: edit RENDER_URL_DEFAULT at the top of worker.js"; LAST = out; return out; }
   if (!env.INGEST_KEY) { out.result = "INGEST_KEY secret is not set in Cloudflare (Workers, your worker, Settings, Variables and Secrets, add a Secret named INGEST_KEY)"; LAST = out; return out; }
   try {
-    const r = await fetch(env.RENDER_URL.replace(/\/$/, "") + "/ingest", { method: "POST", headers: { "Content-Type": "application/json", "X-Key": env.INGEST_KEY }, body: JSON.stringify({ t: Math.floor(Date.now() / 1000), rows: snap.rows, secs: snap.secs, indices: snap.indices, force: !!force }) });
+    const r = await fetch(base + "/ingest", { method: "POST", headers: { "Content-Type": "application/json", "X-Key": env.INGEST_KEY }, body: JSON.stringify({ t: Math.floor(Date.now() / 1000), rows: snap.rows, secs: snap.secs, indices: snap.indices, force: !!force }) });
     out.result = "server answered " + r.status + ": " + (await r.text()).slice(0, 200);
   } catch (e) { out.result = "could not reach the server: " + String(e.message || e); }
   out.ms = Date.now() - t0;
