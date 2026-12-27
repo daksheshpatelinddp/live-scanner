@@ -55,13 +55,15 @@ async function getStatic(log) { // sector (NSE industry) and F&O membership, ref
   if (Object.keys(ind).length) { STATIC = { ind, fo }; STATIC_T = Date.now(); }
   return { ind, fo };
 }
+const LISTS = ["NIFTY 500", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250", "NIFTY MICROCAP 250", "NIFTY TOTAL MARKET", "SECURITIES IN F&O"]; // same lists the current scanner uses; stocks are merged
 async function snapshot(log) {
   const ck = await getCookies();
-  const [st, tm, ai] = await Promise.all([getStatic(log), nse(MW + encodeURIComponent("NIFTY TOTAL MARKET"), ck, log, "Total market"), nse("/api/allIndices", ck, log, "All indices")]);
-  const secs = [], si = {}, rows = [];
-  findRows(tm).forEach((x) => {
+  const [st, ai, ...lj] = await Promise.all([getStatic(log), nse("/api/allIndices", ck, log, "All indices"), ...LISTS.map((n) => nse(MW + encodeURIComponent(n), ck, log, n))]);
+  const secs = [], si = {}, rows = [], seen = new Set();
+  lj.forEach((j) => findRows(j).forEach((x) => {
     const sym = pick(x, SYMKEYS), ltp = num(pick(x, ["lastPrice", "ltp", "lastTradedPrice", "last", "price"]));
-    if (!sym || x.priority === 1 || !(ltp > 0) || /^NIFTY|^SECURITIES|^INDIA VIX/.test(sym)) return;
+    if (!sym || seen.has(sym) || x.priority === 1 || !(ltp > 0) || /^NIFTY|^SECURITIES|^INDIA VIX/.test(sym)) return;
+    seen.add(sym);
     const pch = num(pick(x, ["pChange", "pchange", "perChange", "percentChange"]));
     let pc = num(pick(x, ["previousClose", "prevClose", "pClose", "previousClosePrice", "prevClosePrice"]));
     if (!pc && pch != null) pc = ltp / (1 + pch / 100);
@@ -70,7 +72,7 @@ async function snapshot(log) {
     const sec = st.ind[sym] || "Other";
     if (!(sec in si)) { si[sec] = secs.length; secs.push(sec); }
     rows.push([sym, ltp, vol, hi, lo, op > 0 ? op : null, pc, st.fo.has(sym) ? 1 : 0, si[sec]]);
-  });
+  }));
   const indices = [];
   findRows(ai).forEach((x) => { const n = x.index || x.indexSymbol, last = num(x.last); if (n && last > 0) indices.push([n, last, num(x.previousClose), num(x.open), num(x.advances), num(x.declines), x.key || ""]); });
   return { rows, secs, indices };
