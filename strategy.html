@@ -1,0 +1,60 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Our strategy scan</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#fff;--tx:#111;--mu:#666;--bd:#ddd;--up:#16a34a;--dn:#dc2626;--pn:#f6f6f6}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--tx:#eee;--mu:#999;--bd:#333;--pn:#1b1b1b}}
+body{margin:0;padding:10px;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif}
+a{color:inherit}.up{color:var(--up)}.dn{color:var(--dn)}.mu{color:var(--mu)}
+.box{background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:10px;margin:8px 0}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.chips span{padding:3px 7px;border-radius:5px;font-size:12px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:900px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--bd);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}.tag{padding:2px 7px;border-radius:4px;font-weight:600;font-size:12px}
+</style></head><body>
+<a href="index.html">← Scanner</a> &nbsp;<b>Our strategy scan</b> <span class="mu" id="ts"></span>
+<details class="tset" style="margin:6px 0;padding:6px 10px;border:1px solid var(--bd);border-radius:8px"><summary>Trend settings: <b id="tcs"></b></summary><div style="margin-top:6px">Candles used <select id="twin"><option value="20">last 20</option><option value="10">last 10</option></select> &nbsp;SMA length <input id="tln" type="number" min="0" max="200" style="width:64px"> &nbsp;SMA direction over <input id="tk" type="number" min="1" max="20" style="width:56px"> candles &nbsp;Combine <select id="tmode"><option value="or">OR (candle structure first, then SMA)</option><option value="and">AND (both must agree)</option></select> <button id="tap">Apply</button><div style="margin-top:4px;opacity:.7;font-size:12px">Trend is read from candles with your Dow method (inside bars ignored, an engulfing candle keeps the last one): up = higher highs and higher lows, down = lower highs and lower lows. With OR, if the candles have no direction, a rising SMA gives up and a falling SMA gives down. SMA length 0 = candle structure only. Applying reloads the page and recalculates every trend arrow.</div></div></details>
+<div class="box" id="bias">Loading…</div>
+<div id="st" class="mu"></div>
+<div class="wrap"><table id="tb"></table></div>
+<p class="mu" style="font-size:12px">Rules: sector sentiment (10 or more of 19 sectors on one side, vs open) is shown for information only and does not filter the scan: long and short setups are always both scanned. Stock must agree on prev-close and open, trend aligned on 15m, 1H, 4H and 1D (Dow candle trend with SMA direction, see Trend settings), 15m RVol 2x or more on the breakout candle, then a 15-minute candle closes beyond the opening range (the first 15-minute candle) and the next candle breaks its high/low. Stop-loss is the entry candle's low/high. Alerts for you to act on, not trading advice.</p>
+<script>
+function tcfg(){try{var c=JSON.parse(localStorage.getItem("tcfg2")||"{}"),l=parseInt(c.len);return{len:isFinite(l)?Math.min(200,Math.max(0,l)):20,k:Math.min(20,Math.max(1,parseInt(c.k)||3)),mode:c.mode=="and"?"and":"or",win:c.win==10?10:20}}catch(e){return{len:20,k:3,mode:"or",win:20}}}
+function tq(){var c=tcfg();return"&len="+c.len+"&k="+c.k+"&mode="+c.mode+"&win="+c.win}
+function tsave(o){var c=tcfg();for(var x in o)c[x]=o[x];try{localStorage.setItem("tcfg2",JSON.stringify(c))}catch(e){}}
+const f=(v,d=2)=>v==null?"–":v.toFixed(d),cl=v=>v>0?"up":v<0?"dn":"";
+const ist=t=>new Date(t*1000+19800000).toISOString().slice(11,16);
+const arrow=v=>v==null?"–":v>0?'<span class="up">▲</span>':v<0?'<span class="dn">▼</span>':"●";
+let busy=false;const W=""; /* the live server answers the strategy requests */
+async function j(u){const r=await fetch(W+u,{cache:"no-store"});const x=await r.json();if(!r.ok||x.error)throw new Error(x.error||r.status);return x}
+async function run(){
+ if(busy)return;busy=true;
+ try{
+  const s=await j("/api/strategy"),dir=s.call;
+  ts.textContent="updated "+new Date(s.ts).toLocaleTimeString();
+  bias.innerHTML=`<b>Sector sentiment: <span class="${dir>0?"up":dir<0?"dn":""}">${dir>0?"BULLISH":dir<0?"BEARISH":"MIXED"}</span></b> &nbsp; bullish sectors ${s.bull} / bearish ${s.bear} of ${s.n} <span class="mu">(vs open)</span>${s.miss&&s.miss.length?`<br><span class="mu">Not found on NSE feed: ${s.miss.join(", ")}</span>`:""}<div class="chips">${s.secs.map(x=>`<span style="background:rgba(${x.fo>0?"22,163,74":"220,38,38"},${Math.min(Math.abs(x.fo)/1.5,1)*.7+.15})">${x.lbl||x.n} ${f(x.fo)}% <small>▲${x.adv==null?"–":x.adv} ▼${x.dec==null?"–":x.dec}</small></span>`).join("")}</div>`;
+  const rows=[];st.textContent="Checking "+s.cands.length+" candidates…";
+  for(const dd of [1,-1]){
+   const g=s.cands.filter(c=>c.dir===dd);
+   for(let i=0;i<g.length;i+=8){
+    const b=g.slice(i,i+8),r=await j("/api/strategy/check?dir="+dd+"&symbols="+b.map(x=>x.sym).join(",")+tq());
+    b.forEach(c=>rows.push({...c,...(r.data[c.sym]||{err:"no data"})}));
+    draw(rows,dir);
+   }
+  }
+  st.textContent="Checked "+rows.length+" candidates. Auto-refreshes every 60 seconds.";
+ }catch(e){st.textContent="Error: "+e.message}
+ busy=false}
+function status(r,dir){
+ if(r.err)return["No data","mu",3];
+ if(r.sig&&r.rv>=2&&r.trendOk)return["★★★ ENTRY","up",0];
+ if(r.sig&&r.rv>=2)return["Trend not aligned","mu",2];
+ if(r.sig)return["Low RVol","mu",2];
+ return["Waiting for ORB break","mu",1]}
+function draw(rows,dir){
+ rows.sort((a,b)=>status(a,dir)[2]-status(b,dir)[2]||Math.abs(b.fo)-Math.abs(a.fo));
+ tb.innerHTML="<tr><th>Stock</th><th>Side</th><th>LTP</th><th>% open</th><th>RVol 15m</th><th>15m/1H/4H/1D</th><th>ORB</th><th>Status</th><th>Entry</th><th>Stop</th><th>Targets</th></tr>"+rows.map(r=>{
+  const [t,c]=status(r,dir),g=r.sig,tf=r.tf;
+  return`<tr><td><b><a href="stock.html?sym=${r.sym}" target="_blank">${r.sym}</a></b></td><td class="${r.dir>0?"up":"dn"}"><b>${r.dir>0?"LONG":"SHORT"}</b></td><td>${f(r.ltp)}</td><td class="${cl(r.fo)}">${f(r.fo)}%</td><td class="${r.rv>=2?"up":""}">${r.rv==null?"–":f(r.rv)+"x"}</td><td>${tf?arrow(tf.m15)+arrow(tf.h1)+arrow(tf.h4)+arrow(tf.d1):"–"}</td><td>${r.orbH?f(r.orbL)+" – "+f(r.orbH):"–"}</td><td class="${c}"><b>${t}</b>${g?` <span class="mu">${ist(g.t)}</span>`:""}</td><td>${g?f(g.entry):"–"}</td><td>${g?f(g.sl):"–"}</td><td>${r.tg?r.tg.t.map(x=>f(x.p)+" ("+f(x.rr,1)+"R)").join(", ")+` <span class="mu">${r.tg.src}</span>`:"–"}</td></tr>`}).join("")}
+(function(){var e=function(i){return document.getElementById(i)},c=tcfg();e("twin").value=c.win;e("tln").value=c.len;e("tk").value=c.k;e("tmode").value=c.mode;e("tcs").textContent="last "+c.win+" candles, "+(c.len>0?"SMA "+c.len+" over "+c.k+" candles, "+c.mode.toUpperCase():"candle structure only");e("tap").onclick=function(){var l=parseInt(e("tln").value);tsave({win:+e("twin").value==10?10:20,len:isFinite(l)?Math.min(200,Math.max(0,l)):20,k:Math.min(20,Math.max(1,parseInt(e("tk").value)||3)),mode:e("tmode").value=="and"?"and":"or"});location.reload()}})();
+run();setInterval(run,60000);
+</script></body></html>
