@@ -10,7 +10,7 @@ input,select,button{font:inherit;color:var(--tx);background:var(--bg);border:1px
 table{border-collapse:collapse;width:100%}th,td{padding:4px 8px;border-bottom:1px solid var(--bd);text-align:right;font-variant-numeric:tabular-nums}
 th:first-child,td:first-child{text-align:left}
 </style></head><body>
-<b>Live feed check</b> <span class="mu">new scanner, step 1</span>
+<b>Live feed check</b> <span class="mu">new scanner</span> &nbsp; <a href="/home" style="font-weight:600">Open Home →</a>
 <div class="box" id="st">Loading…</div>
 <div class="box">Stock <input id="sym" value="RELIANCE" style="width:110px"> Candle <select id="tf"><option>1</option><option>3</option><option>5</option><option selected>15</option></select> minute
 <div style="overflow-x:auto;margin-top:6px"><table id="tb"></table></div></div>
@@ -21,7 +21,7 @@ async function load(){
  try{
   const s=await(await fetch("/api/status")).json();
   const mk=s.last?(s.age<180?'<b class="up">receiving data</b>':'<b class="dn">no data for '+Math.round(s.age/60)+' min</b>'):'<b class="dn">nothing received yet</b>';
-  $("st").innerHTML=mk+"<br>Stocks tracked: "+s.symbols+" · snapshots today: "+s.ingests+" · minutes of candles: "+s.minutes+"<br>Last snapshot: "+(s.last?hm(s.last)+" IST":"–")+(s.first?" · first today: "+hm(s.first)+" IST":"");
+  $("st").innerHTML=mk+"<br>Stocks tracked: "+s.symbols+" · snapshots today: "+s.ingests+" · minutes of candles: "+s.minutes+"<br>Earlier days loaded: "+(s.history?s.history.loaded+" of "+s.history.total+(s.history.loading?" (loading…)":"")+(s.history.fail?", "+s.history.fail+" failed":""):"–")+(s.history&&s.history.error?" <span class=\"mu\">last problem: "+s.history.error+"</span>":"")+"<br>Last snapshot: "+(s.last?hm(s.last)+" IST":"–")+(s.first?" · first today: "+hm(s.first)+" IST":"");
   const c=await(await fetch("/api/candles?symbol="+encodeURIComponent($("sym").value.trim())+"&tf="+$("tf").value)).json();
   $("tb").innerHTML="<tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr>"+(c.candles.slice(-20).reverse().map(x=>`<tr><td>${hm(x[0])}</td><td>${f(x[1])}</td><td>${f(x[2])}</td><td>${f(x[3])}</td><td class="${x[4]>=x[1]?"up":"dn"}">${f(x[4])}</td><td>${Math.round(x[5]).toLocaleString("en-IN")}</td></tr>`).join("")||'<tr><td colspan="6" class="mu">No candles for this stock yet</td></tr>');
   const l=await(await fetch("/api/live")).json();

@@ -1,0 +1,42 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Live Home</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f4f6f8;--pn:#fff;--tx:#12161c;--mu:#64707f;--bd:#dde2e8;--up:#0b8a4b;--dn:#cf3434;--upb:#dff4e8;--dnb:#fbe3e3}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1318;--pn:#171c23;--tx:#e8ecf1;--mu:#8b97a6;--bd:#2a323c;--up:#3ddc84;--dn:#ff6b6b;--upb:#12301f;--dnb:#3a1a1a}}
+body{margin:0;padding:8px 10px;background:var(--bg);color:var(--tx);font:12px system-ui,sans-serif}
+.up{color:var(--up)}.dn{color:var(--dn)}.mu{color:var(--mu)}
+.nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.nav a,.nav button{padding:6px 2px;font-size:12px;border:1px solid var(--bd);background:var(--pn);color:var(--tx);border-radius:6px;text-align:center;text-decoration:none;cursor:pointer}
+.nav .on{background:var(--tx);color:var(--bg)}
+.s{margin:7px 0 2px;font-weight:600;font-size:11px;color:var(--mu);text-transform:uppercase}
+.ad{display:grid;grid-template-columns:48px 52px 52px 1fr;gap:6px;align-items:center;margin:2px 0}
+.bar{height:7px;border-radius:4px;background:var(--dn);overflow:hidden}.bar u{display:block;height:100%;background:var(--up)}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.t{display:flex;justify-content:space-between;gap:4px;padding:4px 7px;margin-bottom:3px;border-radius:6px;border:1px solid var(--bd);color:var(--tx);text-decoration:none;font-size:12px}
+.t.u{background:var(--upb)}.t.d{background:var(--dnb)}.t b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r{display:grid;grid-template-columns:40px 1fr 44px auto;gap:6px;padding:3px 0;border-bottom:1px solid var(--bd);color:var(--tx);text-decoration:none}
+</style></head><body>
+<div class="nav"><a class="on" href="/home">Home</a><a href="/">Feed check</a><button id="rf">Refresh</button><span></span></div>
+<div id="st" class="mu" style="margin:4px 0">Loading…</div>
+<div id="out"></div>
+<script>
+const $=id=>document.getElementById(id),pc=v=>(v>=0?"+":"")+v.toFixed(2)+"%",f=(v,d=2)=>v==null?"–":(+v).toFixed(d),hm=t=>new Date(t*1000+19800000).toISOString().slice(11,16);
+const SEC=[["PSU Bank",/^NIFTY PSU BANK$/i],["Realty",/^NIFTY REALTY$/i],["Cons. Durables",/^NIFTY CONSUMER DURABLES$/i],["FMCG",/^NIFTY FMCG$/i],["Commodities",/^NIFTY COMMODITIES$/i],["Infra",/^NIFTY INFRASTRUCTURE$/i],["Healthcare",/^NIFTY HEALTHCARE( INDEX)?$/i],["Consumption",/^NIFTY (INDIA )?CONSUMPTION$/i],["Services",/^NIFTY SERVICES? SECTOR$/i],["Metal",/^NIFTY METAL$/i],["Private Bank",/^NIFTY PRIVATE BANK$/i],["Auto",/^NIFTY AUTO$/i],["Pharma",/^NIFTY PHARMA$/i],["Energy",/^NIFTY ENERGY$/i],["IT",/^NIFTY IT$/i],["Oil & Gas",/^NIFTY OIL (&|AND) GAS$/i],["PSE",/^NIFTY PSE$/i],["Media",/^NIFTY MEDIA$/i],["Defence",/^NIFTY (INDIA )?DEFENCE$/i]];
+const tv=s=>"https://in.tradingview.com/chart/?symbol=NSE%3A"+encodeURIComponent(s.replace(/[&-]/g,"_"));
+const stk=d=>`<a class="t ${d.fo>=0?"u":"d"}" href="${tv(d.sym)}" target="_blank" rel="noopener"><b>${d.sym}</b><span class="${d.fo>=0?"up":"dn"}">${pc(d.fo)}</span></a>`;
+const sec=d=>`<div class="t ${d.fo>=0?"u":"d"}"><b>${d.lbl}</b><span class="${d.fo>=0?"up":"dn"}">${pc(d.fo)}</span></div>`;
+const ad=(l,a)=>{let u=0,w=0;a.forEach(d=>{if(d.fo>0)u++;else if(d.fo<0)w++});return`<div class="ad"><span>${l}</span><span class="up">▲${u}</span><span class="dn">▼${w}</span><i class="bar"><u style="width:${Math.round(u/((u+w)||1)*100)}%"></u></i></div>`};
+const blk=(t,l,mk)=>`<div class="s">${t}</div><div class="g"><div>${l.slice(0,2).map(mk).join("")}</div><div>${l.slice(-2).reverse().map(mk).join("")}</div></div>`;
+async function load(){
+ try{
+  const d=await(await fetch("/api/scan")).json(),by=(x,y)=>y.fo-x.fo,S=d.stocks.filter(x=>x.fo!=null);
+  const secs=[];SEC.forEach(([lbl,re])=>{const r=d.indices.find(x=>re.test(x[0]));if(r&&r[1]&&r[3])secs.push({lbl,fo:(r[1]/r[3]-1)*100})});secs.sort(by);
+  const fno=S.filter(x=>x.fno).sort(by),cash=S.filter(x=>x.vol>=200000).sort(by),top=S.filter(x=>x.ltp>20).sort(by),ent=S.filter(x=>x.star).sort((a,b)=>b.sg.t-a.sg.t).slice(0,5);
+  const h=d.history,age=d.status.age,live=d.status.last?(age<180?'<b class="up">live</b>':'<b class="dn">no data for '+Math.round(age/60)+' min</b>'):'<b class="dn">no data yet</b>';
+  $("st").innerHTML=live+" · last snapshot "+(d.status.last?hm(d.status.last)+" IST":"–")+" · "+S.length+" stocks"+(h.total&&h.loaded<h.total?" · loading earlier days "+h.loaded+"/"+h.total:(h.loaded?"":" · earlier days not loaded (needed for ★★★)"));
+  $("out").innerHTML='<div class="s">From today’s open</div>'+ad("Sectors",secs)+ad("F&O",fno)+ad("Cash",S)
+   +blk("Sectors: best 2 | worst 2",secs,sec)+blk("Top performers (price above ₹20)",top,stk)+blk("F&O stocks",fno,stk)+blk("Cash stocks (volume 2 lakh+)",cash,stk)
+   +'<div class="s">Strategy entries ★★★, 15m, latest 5</div>'+(ent.length?ent.map(x=>`<a class="r" href="${tv(x.sym)}" target="_blank" rel="noopener"><span>${hm(x.sg.t)}</span><b>${x.sym}</b><span class="${x.sg.dir>0?"up":"dn"}">${x.sg.dir>0?"LONG":"SHORT"}</span><span>${f(x.sg.en)} / ${f(x.sg.sl)}</span></a>`).join(""):'<div class="mu">No entries yet</div>');
+ }catch(e){$("st").textContent="Cannot reach the server: "+e.message}
+}
+$("rf").onclick=load;load();setInterval(load,30000);
+</script></body></html>

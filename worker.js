@@ -58,9 +58,18 @@ async function getStatic(log) { // sector (NSE industry) and F&O membership, ref
   return { ind, fo };
 }
 const LISTS = ["NIFTY 500", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250", "NIFTY MICROCAP 250", "NIFTY TOTAL MARKET", "SECURITIES IN F&O"]; // same lists the current scanner uses; stocks are merged
+const GUESS = { "NIFTY SMALLCAP 250": "NIFTY SMLCAP 250", "NIFTY MICROCAP 250": "NIFTY MICROCAP250", "NIFTY TOTAL MARKET": "NIFTY TOTAL MKT" }; // NSE sometimes wants the short index symbol
 async function snapshot(log) {
   const ck = await getCookies();
-  const [st, ai, ...lj] = await Promise.all([getStatic(log), nse("/api/allIndices", ck, log, "All indices"), ...LISTS.map((n) => nse(MW + encodeURIComponent(n), ck, log, n))]);
+  const [st, ai] = await Promise.all([getStatic(log), nse("/api/allIndices", ck, log, "All indices")]);
+  const symOf = {};
+  findRows(ai).forEach((x) => { if (x.index && x.indexSymbol) symOf[String(x.index).toUpperCase()] = String(x.indexSymbol); });
+  const lj = await Promise.all(LISTS.map(async (n) => {
+    const alt = symOf[n] && symOf[n] !== n ? symOf[n] : GUESS[n] || null;
+    let j = await nse(MW + encodeURIComponent(alt || n), ck, log, alt ? n + " as " + alt : n);
+    if (alt && !findRows(j).length) j = await nse(MW + encodeURIComponent(n), ck, log, n + " (retry)");
+    return j;
+  }));
   const secs = [], si = {}, rows = [], seen = new Set();
   lj.forEach((j) => findRows(j).forEach((x) => {
     const sym = pick(x, SYMKEYS), ltp = num(pick(x, ["lastPrice", "ltp", "lastTradedPrice", "last", "price"]));
@@ -104,6 +113,13 @@ export default {
   },
   async fetch(request, env, ctx) {
     const u = new URL(request.url), h = { "Content-Type": "application/json" };
+    if (u.pathname === "/yahoo") { // earlier days' candles for the Render server (kept private by the same key)
+      if (!env.INGEST_KEY || request.headers.get("X-Key") !== env.INGEST_KEY) return new Response("forbidden", { status: 403 });
+      const sym = (u.searchParams.get("symbol") || "").toUpperCase().replace(/[^A-Z0-9&_^-]/g, ""), q = { "15m": "interval=15m&range=60d", "1d": "interval=1d&range=2y" }[u.searchParams.get("iv")];
+      if (!sym || !q) return new Response("bad request", { status: 400 });
+      const r = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(sym) + (sym[0] === "^" ? "" : ".NS") + "?" + q, { headers: { "User-Agent": UA, "Accept": "application/json" } });
+      return new Response(await r.text(), { status: r.status, headers: { "Content-Type": "application/json" } });
+    }
     if (u.pathname === "/run" && u.searchParams.get("async") === "1") { // for an outside timer (such as cron-job.org): answer at once, finish the work in the background
       const d = new Date(Date.now() + 19800000), wd = d.getUTCDay(), tod = istTod(), force = u.searchParams.get("force") === "1";
       if (!force && (wd === 0 || wd === 6 || tod < 33240 || tod > 55860)) return new Response(JSON.stringify({ started: false, reason: "market is closed" }), { headers: h });
