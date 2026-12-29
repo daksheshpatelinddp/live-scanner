@@ -70,6 +70,7 @@ async function snapshot(log) {
     if (alt && !findRows(j).length) j = await nse(MW + encodeURIComponent(n), ck, log, n + " (retry)");
     return j;
   }));
+  const vj = await Promise.all(["gainers", "loosers"].map((k) => nse("/api/live-analysis-variations?index=" + k, ck, log, "NSE top " + k)));
   const secs = [], si = {}, rows = [], seen = new Set();
   lj.forEach((j) => findRows(j).forEach((x) => {
     const sym = pick(x, SYMKEYS), ltp = num(pick(x, ["lastPrice", "ltp", "lastTradedPrice", "last", "price"]));
@@ -84,6 +85,25 @@ async function snapshot(log) {
     if (!(sec in si)) { si[sec] = secs.length; secs.push(sec); }
     rows.push([sym, ltp, vol, hi, lo, op > 0 ? op : null, pc, st.fo.has(sym) ? 1 : 0, si[sec]]);
   }));
+  // NSE's own top gainers and losers lists cover every listed stock, so a stock that moves a lot is never missed even if it is outside the lists above
+  let extra = 0;
+  vj.forEach((j, idx) => {
+    if (!j || typeof j !== "object") return;
+    log.push({ name: "NSE top " + (idx ? "losers" : "gainers") + " lists", keys: Object.keys(j).join(",") });
+    const arrs = [];
+    Object.keys(j).forEach((k) => { const v = j[k]; if (Array.isArray(v)) arrs.push(v); else if (v && Array.isArray(v.data)) arrs.push(v.data); });
+    arrs.forEach((a) => a.forEach((x) => {
+      const sym = pick(x, ["symbol"]), ltp = num(pick(x, ["ltp", "lastPrice"]));
+      if (!sym || seen.has(sym) || !(ltp > 0)) return;
+      seen.add(sym);
+      const op = num(pick(x, ["open_price", "open"])), hi = num(pick(x, ["high_price", "dayHigh"])), lo = num(pick(x, ["low_price", "dayLow"])), pc = num(pick(x, ["prev_price", "previousClose"])), vol = num(pick(x, ["trade_quantity", "totalTradedVolume"])) || 0;
+      const sec = st.ind[sym] || "Other";
+      if (!(sec in si)) { si[sec] = secs.length; secs.push(sec); }
+      rows.push([sym, ltp, vol, hi, lo, op > 0 ? op : null, pc, st.fo.has(sym) ? 1 : 0, si[sec]]);
+      extra++;
+    }));
+  });
+  log.push({ name: "Extra stocks added from NSE top lists", rows: extra });
   const indices = [];
   findRows(ai).forEach((x) => { const n = x.index || x.indexSymbol, last = num(x.last); if (n && last > 0) indices.push([n, last, num(x.previousClose), num(x.open), num(x.advances), num(x.declines), x.key || ""]); });
   return { rows, secs, indices };
