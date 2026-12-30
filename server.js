@@ -1,5 +1,5 @@
 const http = require("http"), fs = require("fs"), path = require("path");
-const { Book } = require("./candles"), { History } = require("./history"), { computeStock, isStar, targets } = require("./engine");
+const { Book } = require("./candles"), { History } = require("./history"), { computeStock, histStats, isStar, targets } = require("./engine");
 const BOOK = new Book(); BOOK.load();
 const KEY = process.env.INGEST_KEY || "", WORKER = process.env.WORKER_URL || "";
 const nowSec = () => (process.env.TEST_NOW ? Number(process.env.TEST_NOW) : Date.now() / 1000);
@@ -26,11 +26,16 @@ const calc = (sym, cfg, now) => { const l = BOOK.last.get(sym); return l ? compu
 // ---- answers shaped like the current site's API, so its pages work unchanged ----
 function intraday(syms, cfg) {
   const now = nowSec(), data = {};
-  syms.slice(0, 120).forEach((s) => {
+  syms.slice(0, 500).forEach((s) => {
     const r = calc(s, cfg, now);
-    data[s] = !r ? null : { asof: now, rb: r.rb, h3: r.ch.h3, h1: r.ch.h1, m15: r.ch.m15, m5: r.ch.m5, r1: null, r3: null, r5: null, r15: r.r15, r30: r.r30, r60: r.r60, r4: r.r4, rd: r.rd,
+    data[s] = !r ? null : { asof: now, rb: r.rb, h3: r.ch.h3, h1: r.ch.h1, m15: r.ch.m15, m5: r.ch.m5, r1: r.r1, r3: r.r3, r5: r.r5, r15: r.r15, r30: r.r30, r60: r.r60, r4: r.r4, rd: r.rd,
       t1: r.t[0], t3: r.t[1], t5: r.t[2], t15: r.t[3], t60: r.t[4], t240: r.t[5], s15: r.s15, sg: r.sg, orbH: r.orb ? r.orb[0] : null, orbL: r.orb ? r.orb[1] : null };
   });
+  return { ts: new Date(now * 1000).toISOString(), data };
+}
+function historyAnswer(syms, cfg) { // from the earlier days' daily candles already held by the server
+  const now = nowSec(), data = {};
+  syms.slice(0, 500).forEach((s) => { const l = BOOK.last.get(s); data[s] = histStats(HIST.data.get(s), cfg, l ? l.ltp : null, now); });
   return { ts: new Date(now * 1000).toISOString(), data };
 }
 const SEC = [["PSU Bank", /^NIFTY PSU BANK$/i], ["Realty", /^NIFTY REALTY$/i], ["Cons. Durables", /^NIFTY CONSUMER DURABLES$/i], ["FMCG", /^NIFTY FMCG$/i], ["Commodities", /^NIFTY COMMODITIES$/i], ["Infra", /^NIFTY INFRASTRUCTURE$/i], ["Healthcare", /^NIFTY HEALTHCARE( INDEX)?$/i], ["Consumption", /^NIFTY (INDIA )?CONSUMPTION$/i], ["Services", /^NIFTY SERVICES? SECTOR$/i], ["Metal", /^NIFTY METAL$/i], ["Private Bank", /^NIFTY PRIVATE BANK$/i], ["Auto", /^NIFTY AUTO$/i], ["Pharma", /^NIFTY PHARMA$/i], ["Energy", /^NIFTY ENERGY$/i], ["IT", /^NIFTY IT$/i], ["Oil & Gas", /^NIFTY OIL (&|AND) GAS$/i], ["PSE", /^NIFTY PSE$/i], ["Media", /^NIFTY MEDIA$/i], ["Defence", /^NIFTY (INDIA )?DEFENCE$/i]];
@@ -47,7 +52,7 @@ function strategyCheck(syms, dir, cfg) {
   syms.slice(0, 40).forEach((s) => {
     const r = calc(s, cfg, now);
     if (!r) { data[s] = { err: "no live data for this stock yet" }; return; }
-    const sg = dir > 0 ? r.sigL : r.sigS, out = { rv: sg ? sg.rv : r.r15, rd: r.rd, orbH: r.orb ? r.orb[0] : null, orbL: r.orb ? r.orb[1] : null, sig: sg ? { entry: sg.en, sl: sg.sl, t: sg.t } : null };
+    const sg = dir > 0 ? r.sigL : r.sigS, out = { rv: sg ? sg.rv : r.r15, r15: r.r15, r30: r.r30, r60: r.r60, r4: r.r4, rd: r.rd, orbH: r.orb ? r.orb[0] : null, orbL: r.orb ? r.orb[1] : null, sig: sg ? { entry: sg.en, sl: sg.sl, t: sg.t } : null };
     if (sg && sg.rv != null && sg.rv >= 2) {
       out.tf = { m15: r.t[3], h1: r.t[4], h4: r.t[5], d1: r.t[6] };
       out.trendOk = [3, 4, 5, 6].every((i) => r.t[i] === dir);
@@ -98,6 +103,7 @@ const server = http.createServer((req, res) => {
     if (u.pathname === "/api/live") return send(res, 200, { stocks: BOOK.live(), indices: BOOK.indices, status: BOOK.status() });
     const syms = (u.searchParams.get("symbols") || "").toUpperCase().split(",").map((x) => x.trim()).filter(Boolean);
     if (u.pathname === "/api/intraday") return send(res, 200, intraday(syms, cfgOf(u)));
+    if (u.pathname === "/api/history") return send(res, 200, historyAnswer(syms, cfgOf(u)));
     if (u.pathname === "/api/strategy") return send(res, 200, strategy());
     if (u.pathname === "/api/strategy/check") return syms.length ? send(res, 200, strategyCheck(syms, u.searchParams.get("dir") === "-1" ? -1 : 1, cfgOf(u))) : send(res, 400, { error: "symbols missing" });
     if (u.pathname === "/api/scan") return send(res, 200, scan(cfgOf(u)));
